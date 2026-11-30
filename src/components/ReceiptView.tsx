@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { formatQty } from '../lib/data';
 import { formatIST, formatPaise } from '../lib/money';
-import { MODE_LABEL, type Paper, type Receipt } from '../lib/receipt';
+import { MODE_LABEL, printItems, type Paper, type Receipt } from '../lib/receipt';
 
 /**
  * The bill itself. The same layout is used on screen, in the print-out and on the share page.
@@ -9,8 +9,7 @@ import { MODE_LABEL, type Paper, type Receipt } from '../lib/receipt';
  */
 export function ReceiptView({ r, paper }: { r: Receipt; paper: Paper }) {
   const thermal = paper !== 'a4';
-  const gstLabel =
-    r.tax_paise === 0 ? 'GST' : r.farm.prices_include_gst ? 'GST (included)' : 'GST';
+  const gstLabel = r.tax_paise === 0 ? 'GST' : r.farm.prices_include_gst ? 'GST (included)' : 'GST';
 
   return (
     <div className="receipt" data-paper={paper}>
@@ -31,17 +30,25 @@ export function ReceiptView({ r, paper }: { r: Receipt; paper: Paper }) {
 
       {thermal ? (
         <div>
-          {r.items.map((i, n) => (
-            <div key={n} className="r-item">
-              <div className="r-name">{i.name}</div>
-              <div className="r-row">
-                <span>
-                  {formatQty(i.qty, i.unit)} × {formatPaise(i.price_paise)}
-                </span>
+          {printItems(r.items).map((i, n) =>
+            i.unit !== 'kg' && Number(i.qty) === 1 ? (
+              // Packets / pieces: one per line, "1 Oyster 200 g ..... ₹60.00"
+              <div key={n} className="r-item r-row">
+                <span>1 {i.name}</span>
                 <span>{formatPaise(i.line_total_paise)}</span>
               </div>
-            </div>
-          ))}
+            ) : (
+              <div key={n} className="r-item">
+                <div className="r-name">{i.name}</div>
+                <div className="r-row">
+                  <span>
+                    {formatQty(i.qty, i.unit)} × {formatPaise(i.price_paise)}
+                  </span>
+                  <span>{formatPaise(i.line_total_paise)}</span>
+                </div>
+              </div>
+            ),
+          )}
         </div>
       ) : (
         <table className="r-table">
@@ -55,7 +62,7 @@ export function ReceiptView({ r, paper }: { r: Receipt; paper: Paper }) {
             </tr>
           </thead>
           <tbody>
-            {r.items.map((i, n) => (
+            {printItems(r.items).map((i, n) => (
               <tr key={n}>
                 <td className="text-left">{i.name}</td>
                 <td>{formatQty(i.qty, i.unit)}</td>

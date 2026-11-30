@@ -48,20 +48,46 @@ export function shareLink(token: string): string {
   return `${window.location.origin}/b/${token}`;
 }
 
+/** Above this many, a packet / piece line stays as one line ("60 pkt") so the print-out stays short. */
+const SPLIT_MAX = 50;
+
+/**
+ * Lines as printed: packets and pieces one per line ("1 pkt" each) instead of "2 pkt".
+ * Weighed (kg) items stay as they are. Each line's amount is an equal share; any
+ * leftover paisa goes on the last one, so the lines still add up to the bill.
+ */
+export function printItems(items: Receipt['items']): Receipt['items'] {
+  return items.flatMap((i) => {
+    const n = Number(i.qty);
+    if (i.unit === 'kg' || !Number.isInteger(n) || n <= 1 || n > SPLIT_MAX) return [i];
+    const share = (total: number, k: number) => Math.floor(total / n) + (k === n - 1 ? total - Math.floor(total / n) * n : 0);
+    return Array.from({ length: n }, (_, k) => ({
+      ...i,
+      qty: 1,
+      tax_paise: share(i.tax_paise, k),
+      line_total_paise: share(i.line_total_paise, k),
+    }));
+  });
+}
+
 /** Text for WhatsApp. *stars* make bold text in WhatsApp. */
 export function whatsappText(r: Receipt, link: string): string {
   const lines = [
     `*${r.farm.name}*`,
     `Bill ${r.bill_no} · ${formatIST(r.created_at)}`,
     '',
-    ...r.items.map((i) => `${i.name} × ${formatQty(i.qty, i.unit)} = ${formatPaise(i.line_total_paise)}`),
+    ...printItems(r.items).map((i) =>
+      i.unit === 'kg'
+        ? `${i.name} × ${formatQty(i.qty, i.unit)} = ${formatPaise(i.line_total_paise)}`
+        : `${Number(i.qty)} ${i.name} = ${formatPaise(i.line_total_paise)}`,
+    ),
     '',
   ];
-  if (r.discount_paise > 0)
-    lines.push(`Discount${r.coupon_code ? ` (${r.coupon_code})` : ''}: −${formatPaise(r.discount_paise)}`);
+  if (r.discount_paise > 0) lines.push(`Discount${r.coupon_code ? ` (${r.coupon_code})` : ''}: −${formatPaise(r.discount_paise)}`);
   lines.push(`*Total: ${formatPaise(r.total_paise)}*`);
   lines.push(`Paid: ${r.payments.map((p) => `${MODE_LABEL[p.mode]} ${formatPaise(p.amount_paise)}`).join(', ') || '—'}`);
-  for (const x of r.returns ?? []) lines.push(`Returned ${x.return_no}: −${formatPaise(x.amount_paise)} (${MODE_LABEL[x.refund_mode]} refund)`);
+  for (const x of r.returns ?? [])
+    lines.push(`Returned ${x.return_no}: −${formatPaise(x.amount_paise)} (${MODE_LABEL[x.refund_mode]} refund)`);
   if (r.status === 'void') lines.push('*THIS BILL WAS CANCELLED*');
   lines.push('', `View / print: ${link}`, '', r.farm.footer);
   return lines.join('\n');
@@ -85,8 +111,7 @@ export function printReceipt(paper: Paper) {
     style.id = 'page-size';
     document.head.appendChild(style);
   }
-  style.textContent =
-    paper === 'a4' ? '@page { size: A4; margin: 12mm; }' : `@page { size: ${paper}mm auto; margin: 0; }`;
+  style.textContent = paper === 'a4' ? '@page { size: A4; margin: 12mm; }' : `@page { size: ${paper}mm auto; margin: 0; }`;
   document.documentElement.dataset.paper = paper;
   window.print();
 }
